@@ -24,6 +24,8 @@
 #define INDIRECT_BLOCK_IDX  12          // puntero indirecto simple (+4 MB)
 #define TOTAL_BLOCK_PTRS    13          // 12 directos + 1 indirecto simple
 
+#define DIR_ENTRY_SIZE          256
+#define DIR_ENTRIES_PER_BLOCK   (BLOCK_SIZE / DIR_ENTRY_SIZE)
 
 struct fs_superblock {
     uint32_t magic;                     // FS_MAGIC (0xEF53)
