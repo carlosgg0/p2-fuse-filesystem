@@ -1,0 +1,38 @@
+# Ejecutables
+/filesystem
+/mkfs
+
+# Objetos y librerías
+*.o
+*.a
+*.so
+
+# Imagen de disco y punto de montaje
+*.img
+/mount_point/
+
+# Depuración
+core
+core.*
+vgcore.*
+*.dSYM/
+
+# Clang / clangd
+.clangd
+.clang-format
+.clang-tidy
+compile_commands.json
+.cache/
+
+# Editores / IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Sistema
+.DS_Store
+
+# Documentación: ficheros temporales de Word
+~$*
