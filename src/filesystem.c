@@ -114,12 +114,21 @@ static int fs_getattr(const char *path, struct stat *stbuf)
     stbuf->st_gid = inode->gid;
     stbuf->st_size = inode->size;
     stbuf->st_blocks = inode->blocks_count;
+    stbuf->st_atime = inode->atime;
+    stbuf->st_mtime = inode->mtime;
+    stbuf->st_ctime = inode->ctime;
 
     return 0;
 }
 
 static int fs_open(const char *path, struct fuse_file_info *fi)
 {
+    struct fs_inode *inode = path_to_inode(path);
+
+    if (inode == NULL) {
+        return -ENOENT;
+    } 
+
     return 0;
 }
 
@@ -138,9 +147,128 @@ static int fs_write(const char *path, const char *buf, size_t size, off_t offset
     return 0;
 }
 
+static void bitmap_set(uint8_t *bitmap, uint32_t i) {
+    bitmap[i / 8] |= (1 << (i % 8));
+}
+
+static void bitmap_clear(uint8_t *bitmap, uint32_t i) {
+    bitmap[i / 8] &= ~(1 << (i % 8));
+}
+
+static int32_t bitmap_find_free(uint8_t *bitmap, uint32_t ntotal)
+{
+    uint32_t i;
+    for (i = 0; i < ntotal && bitmap[i / 8] & (1 << (i % 8)); i++) {}
+
+    if (i == ntotal) return -1;
+
+    return i;
+}
+
+// Marca el inodo como usado dentro del bitmap de inodos y devuelve su índice
+static uint32_t alloc_inode(void)
+{
+    int32_t i = bitmap_find_free(fs()->inode_bitmap, fs()->sb->total_inodes);
+
+    if (i < 0) return 0;
+    
+    bitmap_set(fs()->inode_bitmap, i);
+
+    fs()->sb->free_inodes_count--;
+
+    return i;
+}
+
+// Marca el bloque como usado dentro del bitmap de datos y devuelve su índice
+static uint32_t alloc_block(void)
+{
+    int32_t i = bitmap_find_free(fs()->data_bitmap, fs()->sb->total_blocks - DATA_BLOCKS_START);
+
+    if (i < 0) return 0;
+
+    bitmap_set(fs()->data_bitmap, i);
+
+    fs()->sb->free_blocks_count--;
+
+    return DATA_BLOCKS_START + i;
+}
+
+static void init_inode(struct fs_inode *in, mode_t mode)
+{
+    memset(in, 0, sizeof(struct fs_inode));
+
+    in->blocks_count = 0;
+    in->size = 0;
+    in->links_count = 1;
+
+    time_t now = time(NULL);
+    in->ctime = now;
+    in->atime = now;
+    in->mtime = now;
+
+    in->mode = mode;
+    in->uid = fuse_get_context()->uid;
+    in->gid = fuse_get_context()->gid;
+}
+
+// Devuelve el inodo del directorio padre del fichero dado por path y copia
+// su nombre en name_out
+static struct fs_inode *lookup_parent(const char *path, char *name_out)
+{
+    char *copy = strdup(path);
+    char *slash = strrchr(copy, '/');
+    char *name = slash + 1;
+    *slash = '\0';
+
+    char *parent_path = (slash == copy) ? "/" : copy;
+
+    strcpy(name_out, name);
+
+    struct fs_inode *parent_inode = path_to_inode(parent_path);
+    
+    free(copy);
+    return parent_inode;
+}
+
+static int add_dir_entry(struct fs_inode *dir, const char *name, uint32_t ino)
+{
+    if (dir == NULL || !S_ISDIR(dir->mode)) return -1;
+
+    struct fs_dir_entry *entries = 
+        (struct fs_dir_entry *)fs()->disk + dir->block[inode_block(dir, dir->blocks_count - 1)] * BLOCK_SIZE;
+
+    struct fs_dir_entry entry;
+    entry.inode = ino;
+    strcpy(entry.name, name);
+
+    memcpy(&entries[dir->links_count - 2], &entry, sizeof(struct fs_dir_entry));
+}
+
 static int fs_create(const char *path, mode_t mode, struct fuse_file_info *fi)
 {
-    return -ENOSYS;
+    struct fs_inode *inode = path_to_inode(path);
+    if (inode != NULL) {
+        return -EEXIST;
+    }
+
+    uint32_t i = alloc_inode();
+    if (i == 0) {
+        return -ENOSPC;
+    }
+
+    struct fs_inode *in = &fs()->inodes[i];
+
+    init_inode(in, mode);
+
+    struct fs_dir_entry new_entry;
+    new_entry.inode = 2;
+    strcpy(new_entry.name, path);
+
+    char name[MAX_FILENAME_LEN];
+    struct fs_inode *parent_inode = lookup_parent(path, name);
+    add_dir_entry(parent_inode, path, i);
+
+    return 0;
 }
 
 static int fs_release(const char *path, struct fuse_file_info *fi)
