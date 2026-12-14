@@ -473,9 +473,99 @@ static int fs_mkdir(const char *path, mode_t mode)
     return 0;
 }
 
+static int remove_dir_entry(struct fs_inode *dir, const char *name){
+    uint32_t nblocks = dir->size / BLOCK_SIZE;
+
+    for (uint32_t i = 0; i < nblocks; i++){
+        uint32_t block = inode_block(dir, i);
+        if (block == 0){
+            continue;
+        }
+
+        struct fs_dir_entry *entries = (struct fs_dir_entry *)(fs()->disk + block * BLOCK_SIZE);
+
+        for (uint32_t j = 0; j < DIR_ENTRIES_PER_BLOCK; j++) {
+            if (entries[j].inode != 0 && strcmp(entries[j].name, name) == 0){
+                memset(&entries[j], 0, sizeof(entries[j]));
+
+                time_t now = time(NULL);
+                dir->mtime = now;
+                dir->ctime = now;
+                return 0;
+            }
+        }
+    }
+
+    return -ENOENT;
+}
+
 static int fs_rmdir(const char *path)
 {
-    return -ENOSYS;
+    if(strcmp(path, "/") == 0){
+        return -EBUSY;
+    }
+
+    char name[MAX_FILENAME_LEN + 1];
+    struct fs_inode *parent;
+
+    int err = lookup_parent(path, &parent, name);
+    if(err){
+        return err;
+    }
+
+    uint32_t ino = dir_lookup(parent, name);
+    if(ino == 0){
+        return -ENOENT;
+    }
+
+    struct fs_inode *inode = &fs()->inodes[ino];
+    if(!S_ISDIR(inode->mode)){
+        return -ENOTDIR;
+    }
+
+    uint32_t nblocks = inode->size / BLOCK_SIZE;
+
+    for(uint32_t i = 0; i < nblocks; i++){
+        uint32_t block = inode_block(inode, i);
+        if(block == 0){
+            continue;
+        }
+
+        const struct fs_dir_entry *entries = (const struct fs_dir_entry *)(fs()->disk + block * BLOCK_SIZE);
+
+        for(uint32_t j = 0; j < DIR_ENTRIES_PER_BLOCK; j++){
+            if(entries[j].inode == 0){
+                continue;
+            }
+
+            if(strcmp(entries[j].name, ".") != 0 && strcmp(entries[j].name, "..") != 0){
+                return -ENOTEMPTY;
+            }
+        }
+    }
+
+    err = remove_dir_entry(parent, name);
+    if(err){
+        return err;
+    }
+
+    parent->links_count--;
+
+    for(uint32_t i = 0; i < nblocks; i++){
+        uint32_t block = inode_block(inode, i);
+        if(block != 0){
+            free_block(block);
+        }
+    }
+
+    if(inode->block[INDIRECT_BLOCK_IDX] != 0){
+        free_block(inode->block[INDIRECT_BLOCK_IDX]);
+    }
+
+    memset(inode, 0, sizeof(*inode));
+    free_inode(ino);
+
+    return 0;
 }
 
 static int fs_rename(const char *from, const char *to)
