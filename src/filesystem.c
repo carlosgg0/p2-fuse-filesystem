@@ -423,7 +423,54 @@ static int fs_unlink(const char *path)
 
 static int fs_mkdir(const char *path, mode_t mode)
 {
-    return -ENOSYS;
+    char name[MAX_FILENAME_LEN + 1];
+    struct fs_inode *parent;
+
+    int err = lookup_parent(path, &parent, name);
+    if(err){
+        return err;
+    }
+
+    if(name[0] == '\0' || dir_lookup(parent, name) != 0){
+        return -EEXIST;
+    }
+
+    uint32_t ino = alloc_inode();
+    if(ino == 0){
+        return -ENOSPC;
+    }
+
+    uint32_t block = alloc_block();
+    if(block == 0){
+        free_inode(ino);
+        return -ENOSPC;
+    }
+
+    struct fs_inode *inode = &fs()->inodes[ino];
+    init_inode(inode, S_IFDIR | (mode & 07777));
+
+    inode->links_count = 2;
+    inode->size = BLOCK_SIZE;
+    inode->blocks_count = 1;
+    inode->block[0] = block;
+
+    struct fs_dir_entry *entries = (struct fs_dir_entry *)(fs()->disk + block * BLOCK_SIZE);
+
+    entries[0].inode = ino;
+    strcpy(entries[0].name, ".");
+
+    entries[1].inode = (uint32_t)(parent - fs()->inodes);
+    strcpy(entries[1].name, "..");
+
+    err = add_dir_entry(parent, name, ino);
+    if(err){
+        free_block(block);
+        free_inode(ino);
+        return err;
+    }
+
+    parent->links_count++;
+    return 0;
 }
 
 static int fs_rmdir(const char *path)
