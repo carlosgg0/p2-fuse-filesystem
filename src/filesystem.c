@@ -296,6 +296,53 @@ static int add_dir_entry(struct fs_inode *dir, const char *name, uint32_t ino)
     return 0;
 }
 
+static int remove_dir_entry(struct fs_inode *dir, const char *name){
+    uint32_t nblocks = dir->size / BLOCK_SIZE;
+
+    for (uint32_t i = 0; i < nblocks; i++){
+        uint32_t block = inode_block(dir, i);
+        if (block == 0){
+            continue;
+        }
+
+        struct fs_dir_entry *entries = (struct fs_dir_entry *)(fs()->disk + block * BLOCK_SIZE);
+
+        for (uint32_t j = 0; j < DIR_ENTRIES_PER_BLOCK; j++) {
+            if (entries[j].inode != 0 && strcmp(entries[j].name, name) == 0){
+                memset(&entries[j], 0, sizeof(entries[j]));
+
+                time_t now = time(NULL);
+                dir->mtime = now;
+                dir->ctime = now;
+                return 0;
+            }
+        }
+    }
+
+    return -ENOENT;
+}
+
+static struct fs_dir_entry *find_dir_entry(const struct fs_inode *dir, const char *name){
+    uint32_t nblocks = dir->size / BLOCK_SIZE;
+
+    for(uint32_t i = 0; i < nblocks; i++){
+        uint32_t block = inode_block(dir, i);
+        if(block == 0){
+            continue;
+        }
+
+        struct fs_dir_entry *entries = (struct fs_dir_entry *)(fs()->disk + block * BLOCK_SIZE);
+
+        for(uint32_t j = 0; j < DIR_ENTRIES_PER_BLOCK; j++){
+            if(entries[j].inode != 0 && strcmp(entries[j].name, name) == 0){
+                return &entries[j];
+            }
+        }
+    }
+
+    return NULL;
+}
+
 
 
 // ---- FUSE_OPERATIONS ----
@@ -473,32 +520,6 @@ static int fs_mkdir(const char *path, mode_t mode)
     return 0;
 }
 
-static int remove_dir_entry(struct fs_inode *dir, const char *name){
-    uint32_t nblocks = dir->size / BLOCK_SIZE;
-
-    for (uint32_t i = 0; i < nblocks; i++){
-        uint32_t block = inode_block(dir, i);
-        if (block == 0){
-            continue;
-        }
-
-        struct fs_dir_entry *entries = (struct fs_dir_entry *)(fs()->disk + block * BLOCK_SIZE);
-
-        for (uint32_t j = 0; j < DIR_ENTRIES_PER_BLOCK; j++) {
-            if (entries[j].inode != 0 && strcmp(entries[j].name, name) == 0){
-                memset(&entries[j], 0, sizeof(entries[j]));
-
-                time_t now = time(NULL);
-                dir->mtime = now;
-                dir->ctime = now;
-                return 0;
-            }
-        }
-    }
-
-    return -ENOENT;
-}
-
 static int fs_rmdir(const char *path)
 {
     if(strcmp(path, "/") == 0){
@@ -570,6 +591,48 @@ static int fs_rmdir(const char *path)
 
 static int fs_rename(const char *from, const char *to)
 {
+    if(strcmp(from, "/") == 0 || strcmp(to, "/") == 0){
+        return -EBUSY;
+    }
+
+    char from_name[MAX_FILENAME_LEN + 1];
+    char to_name[MAX_FILENAME_LEN + 1];
+    struct fs_inode *from_parent;
+    struct fs_inode *to_parent;
+
+    int err = lookup_parent(from, &from_parent, from_name);
+    if(err){
+        return err;
+    }
+
+    struct fs_dir_entry *from_entry = find_dir_entry(from_parent, from_name);
+    if(from_entry == NULL){
+        return -ENOENT;
+    }
+
+    uint32_t from_ino = from_entry->inode;
+
+    err = lookup_parent(to, &to_parent, to_name);
+    if(err){
+        return err;
+    }
+
+    uint32_t to_ino = dir_lookup(to_parent, to_name);
+    if(from_ino == to_ino){
+        return 0;
+    }
+
+    if(from_parent == to_parent && to_ino == 0){
+        strcpy(from_entry->name, to_name);
+
+        time_t now = time(NULL);
+        from_parent->mtime = now;
+        from_parent->ctime = now;
+        fs()->inodes[from_ino].ctime = now;
+
+        return 0;
+    }
+    
     return -ENOSYS;
 }
 
