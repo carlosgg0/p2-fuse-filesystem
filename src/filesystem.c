@@ -344,6 +344,27 @@ static struct fs_dir_entry *find_dir_entry(const struct fs_inode *dir, const cha
     return NULL;
 }
 
+static bool dir_is_empty(const struct fs_inode *dir){
+    uint32_t nblocks = dir->size / BLOCK_SIZE;
+
+    for(uint32_t i = 0; i < nblocks; i++){
+        uint32_t block = inode_block(dir, i);
+        if(block == 0){
+            continue;
+        }
+
+        const struct fs_dir_entry *entries = (const struct fs_dir_entry *)(fs()->disk + block * BLOCK_SIZE);
+
+        for(uint32_t j = 0; j < DIR_ENTRIES_PER_BLOCK; j++){
+            if(entries[j].inode != 0 && strcmp(entries[j].name, ".") != 0 && strcmp(entries[j].name, "..") != 0){
+                return false;
+            }
+        }
+    }
+
+    return true;
+}
+
 
 
 // ---- FUSE_OPERATIONS ----
@@ -585,23 +606,8 @@ static int fs_rmdir(const char *path)
 
     uint32_t nblocks = inode->size / BLOCK_SIZE;
 
-    for(uint32_t i = 0; i < nblocks; i++){
-        uint32_t block = inode_block(inode, i);
-        if(block == 0){
-            continue;
-        }
-
-        const struct fs_dir_entry *entries = (const struct fs_dir_entry *)(fs()->disk + block * BLOCK_SIZE);
-
-        for(uint32_t j = 0; j < DIR_ENTRIES_PER_BLOCK; j++){
-            if(entries[j].inode == 0){
-                continue;
-            }
-
-            if(strcmp(entries[j].name, ".") != 0 && strcmp(entries[j].name, "..") != 0){
-                return -ENOTEMPTY;
-            }
-        }
+    if(!dir_is_empty(inode)){
+        return -ENOTEMPTY;
     }
 
     err = remove_dir_entry(parent, name);
@@ -656,7 +662,9 @@ static int fs_rename(const char *from, const char *to)
         return err;
     }
 
-    uint32_t to_ino = dir_lookup(to_parent, to_name);
+    struct fs_dir_entry *to_entry = find_dir_entry(to_parent, to_name);
+    uint32_t to_ino = to_entry != NULL ? to_entry->inode : 0;
+
     if(from_ino == to_ino){
         return 0;
     }
@@ -671,8 +679,104 @@ static int fs_rename(const char *from, const char *to)
 
         return 0;
     }
+
+    struct fs_inode *inode = &fs()->inodes[from_ino];
+    if(to_ino != 0){
+        const struct fs_inode *target = &fs()->inodes[to_ino];
+
+        if(S_ISDIR(inode->mode)){
+            if(!S_ISDIR(target->mode)){
+                return -ENOTDIR;
+            }
+            if(!dir_is_empty(target)){
+                return -ENOTEMPTY;
+            }
+        }else if(S_ISDIR(target->mode)){
+            return -EISDIR;
+        }
+    }
+
+    struct fs_dir_entry *puntopunto = NULL;
+
+    if(S_ISDIR(inode->mode)){
+        uint32_t ancestor = (uint32_t)(to_parent - fs()->inodes);
+
+        while(ancestor != ROOT_INODE){
+            if(ancestor == from_ino){
+                return -EINVAL;
+            }
+
+            ancestor = dir_lookup(&fs()->inodes[ancestor], "..");
+            if(ancestor == 0){
+                return -EIO;
+            }
+        }
+
+        puntopunto = find_dir_entry(inode, "..");
+        if(puntopunto == NULL){
+            return -EIO;
+        }
+    }
     
-    return -ENOSYS;
+    if(to_entry == NULL){
+        err = add_dir_entry(to_parent, to_name, from_ino);
+        if(err){
+            return err;
+        }
+    }else{
+        to_entry->inode = from_ino;
+    }
+
+    memset(from_entry, 0, sizeof(*from_entry));
+
+    if(puntopunto != NULL && from_parent != to_parent){
+        puntopunto->inode = (uint32_t)(to_parent - fs()->inodes);
+        from_parent->links_count--;
+        to_parent->links_count++;
+    }
+
+    time_t now = time(NULL);
+    from_parent->mtime = now;
+    from_parent->ctime = now;
+    to_parent->mtime = now;
+    to_parent->ctime = now;
+    inode->ctime = now;
+
+    if(to_ino != 0){
+        struct fs_inode *target = &fs()->inodes[to_ino];
+
+        if(S_ISDIR(target->mode)){
+            to_parent->links_count--;
+            target->links_count = 0;
+        }else{
+            target->links_count--;
+        }
+
+        if(target->links_count == 0){
+            uint32_t nblocks = target->size / BLOCK_SIZE;
+            if(target->size % BLOCK_SIZE != 0){
+                nblocks ++;
+            }
+
+            for(uint32_t i = 0; i < nblocks; i++){
+                uint32_t block = inode_block(target, i);
+                if(block != 0){
+                    free_block(block);
+                }
+            }
+
+            if(target->block[INDIRECT_BLOCK_IDX] != 0){
+                free_block(target->block[INDIRECT_BLOCK_IDX]);
+            }
+
+            memset(target, 0, sizeof(*target));
+            free_inode(to_ino);
+        }else{
+            target->ctime = now;
+        }
+    }
+
+    return 0;
 }
 
 static int fs_utimens(const char *path, const struct timespec tv[2])
