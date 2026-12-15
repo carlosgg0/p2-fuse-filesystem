@@ -1,3 +1,4 @@
+#include <asm-generic/errno-base.h>
 #define FUSE_USE_VERSION 26
 
 #include <errno.h>
@@ -384,7 +385,45 @@ static int fs_open(const char *path, struct fuse_file_info *fi)
 
 static int fs_read(const char *path, char *buf, size_t size, off_t offset, struct fuse_file_info *fi)
 {
-    return 0;
+    struct fs_inode *inode = path_to_inode(path);
+    if (inode == NULL) {
+        return -ENOENT;
+    }
+    if (S_ISDIR(inode->mode)) {
+        return -EISDIR;
+    }
+    if (offset >= inode->size) {
+        return 0;
+    }
+    if (size > inode->size - offset) {
+        size = inode->size - offset;
+    }
+
+    size_t done = 0;
+    size_t i = offset / BLOCK_SIZE; // En qué bloque se empieza
+    
+    while (done < size) {
+
+        size_t off = (done + offset) % BLOCK_SIZE;
+        
+        size_t chunk = BLOCK_SIZE - off;
+        if (chunk > size - done) {
+            chunk = size - done;
+        }
+
+        uint32_t block = inode_block(inode, i);
+
+        if (block == 0) {
+            memset(buf + done, 0, chunk);
+        } else {
+            memcpy(buf + done, fs()->disk + (block * BLOCK_SIZE) + off, chunk);
+        }
+
+        done += chunk;
+        i++;
+    }
+
+    return done;
 }
 
 static int fs_readdir(const char *path, void *buf, fuse_fill_dir_t filler, off_t offset, struct fuse_file_info *fi)
