@@ -315,7 +315,7 @@ static int fs_rmdir(const char *path)
         return -ENOTDIR;
     }
 
-    uint32_t nblocks = inode->size / BLOCK_SIZE;
+    uint32_t nblocks = get_used_blocks(inode);
 
     if(!dir_is_empty(inode)){
         return -ENOTEMPTY;

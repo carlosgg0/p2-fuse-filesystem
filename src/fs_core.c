@@ -309,22 +309,27 @@ struct fs_dir_entry *find_dir_entry(const struct fs_inode *dir, const char *name
 }
 
 bool dir_is_empty(const struct fs_inode *dir){
-    uint32_t nblocks = dir->size / BLOCK_SIZE;
+    uint32_t nblocks = get_used_blocks(dir);
 
-    for(uint32_t i = 0; i < nblocks; i++){
+    for (uint32_t i = 0; i < nblocks; i++) {
         uint32_t block = inode_block(dir, i);
-        if(block == 0){
+        if (block == 0) {
             continue;
         }
 
         const struct fs_dir_entry *entries = (const struct fs_dir_entry *)(fs()->disk + block * BLOCK_SIZE);
 
-        for(uint32_t j = 0; j < DIR_ENTRIES_PER_BLOCK; j++){
-            if(entries[j].inode != 0 && strcmp(entries[j].name, ".") != 0 && strcmp(entries[j].name, "..") != 0){
+        for (uint32_t j = 0; j < DIR_ENTRIES_PER_BLOCK; j++) {
+            if (entries[j].inode != 0 && strcmp(entries[j].name, ".") != 0 && strcmp(entries[j].name, "..") != 0) {
                 return false;
             }
         }
     }
 
     return true;
+}
+
+uint32_t get_used_blocks(const struct fs_inode *inode)
+{
+    return inode->size / BLOCK_SIZE;
 }

@@ -47,4 +47,6 @@ int remove_dir_entry(struct fs_inode *dir, const char *name);
 
 bool dir_is_empty(const struct fs_inode *dir);
 
+uint32_t get_used_blocks(const struct fs_inode *inode);
+
 #endif
