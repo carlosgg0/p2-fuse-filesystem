@@ -13,7 +13,7 @@ LDLIBS = -lfuse -pthread
 
 all: $(EXEC) $(MKFS)
 
-$(EXEC): $(SRC_DIR)/filesystem.o
+$(EXEC): $(SRC_DIR)/filesystem.o $(SRC_DIR)/fs_core.o
 	$(CC) $^ -o $@ $(LDLIBS)
 
 $(MKFS): $(SRC_DIR)/mkfs.o
@@ -21,6 +21,8 @@ $(MKFS): $(SRC_DIR)/mkfs.o
 
 $(SRC_DIR)/%.o: $(SRC_DIR)/%.c $(INC_DIR)/filesystem.h
 	$(CC) $(CFLAGS) -c $< -o $@
+
+$(SRC_DIR)/filesystem.o $(SRC_DIR)/fs_core.o: $(INC_DIR)/fs_core.h
 
 mount: all
 	mkdir -p $(DIR)
