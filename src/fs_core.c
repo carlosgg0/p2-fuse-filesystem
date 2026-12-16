@@ -225,7 +225,7 @@ int add_dir_entry(struct fs_inode *dir, const char *name, uint32_t ino)
     }
 
     struct fs_dir_entry *slot = NULL;
-    uint32_t nblocks = dir->size / BLOCK_SIZE;
+    uint32_t nblocks = inode_nblocks(dir);
 
     // Buscamos entrada libre en los bloques existentes
     for (uint32_t i = 0; i < nblocks && slot == NULL; i++) {
@@ -288,7 +288,7 @@ int remove_dir_entry(struct fs_inode *dir, const char *name)
 }
 
 struct fs_dir_entry *find_dir_entry(const struct fs_inode *dir, const char *name){
-    uint32_t nblocks = dir->size / BLOCK_SIZE;
+    uint32_t nblocks = inode_nblocks(dir);
 
     for(uint32_t i = 0; i < nblocks; i++){
         uint32_t block = inode_block(dir, i);
@@ -309,7 +309,7 @@ struct fs_dir_entry *find_dir_entry(const struct fs_inode *dir, const char *name
 }
 
 bool dir_is_empty(const struct fs_inode *dir){
-    uint32_t nblocks = get_used_blocks(dir);
+    uint32_t nblocks = inode_nblocks(dir);
 
     for (uint32_t i = 0; i < nblocks; i++) {
         uint32_t block = inode_block(dir, i);
@@ -329,7 +329,7 @@ bool dir_is_empty(const struct fs_inode *dir){
     return true;
 }
 
-uint32_t get_used_blocks(const struct fs_inode *inode)
+uint32_t inode_nblocks(const struct fs_inode *inode)
 {
-    return inode->size / BLOCK_SIZE;
+    return (inode->size + BLOCK_SIZE - 1) / BLOCK_SIZE;
 }
