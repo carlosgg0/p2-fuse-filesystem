@@ -325,22 +325,7 @@ static int fs_rmdir(const char *path)
         return err;
     }
 
-    parent->links_count--;
-
-    uint32_t nblocks = inode_nblocks(inode);
-    for (uint32_t i = 0; i < nblocks; i++) {
-        uint32_t block = inode_block(inode, i);
-        if (block != 0) {
-            free_block(block);
-        }
-    }
-
-    if (inode->block[INDIRECT_BLOCK_IDX] != 0) {
-        free_block(inode->block[INDIRECT_BLOCK_IDX]);
-    }
-
-    memset(inode, 0, sizeof(*inode));
-    free_inode(ino);
+    destroy_inode(parent, inode);
 
     return 0;
 }
@@ -456,29 +441,8 @@ static int fs_rename(const char *from, const char *to)
     if(to_ino != 0){
         struct fs_inode *target = &fs()->inodes[to_ino];
 
-        if(S_ISDIR(target->mode)){
-            to_parent->links_count--;
-            target->links_count = 0;
-        }else{
-            target->links_count--;
-        }
-
-        if(target->links_count == 0){
-            uint32_t nblocks = inode_nblocks(target);
-
-            for(uint32_t i = 0; i < nblocks; i++){
-                uint32_t block = inode_block(target, i);
-                if(block != 0){
-                    free_block(block);
-                }
-            }
-
-            if(target->block[INDIRECT_BLOCK_IDX] != 0){
-                free_block(target->block[INDIRECT_BLOCK_IDX]);
-            }
-
-            memset(target, 0, sizeof(*target));
-            free_inode(to_ino);
+        if (S_ISDIR(target->mode) || --target->links_count == 0) {
+            destroy_inode(to_parent, target);
         }else{
             target->ctime = now;
         }

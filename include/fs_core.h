@@ -49,4 +49,6 @@ bool dir_is_empty(const struct fs_inode *dir);
 
 uint32_t inode_nblocks(const struct fs_inode *inode);
 
+void destroy_inode(struct fs_inode *parent, struct fs_inode *inode);
+
 #endif
