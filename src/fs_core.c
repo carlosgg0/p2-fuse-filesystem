@@ -1,3 +1,4 @@
+#include "filesystem.h"
 #define FUSE_USE_VERSION 26
 
 #include <errno.h>
@@ -33,23 +34,13 @@ uint32_t inode_block(const struct fs_inode *inode, uint32_t n)
 // Busca name en el directorio dir. Devuelve su número de inodo, o 0 si no existe
 uint32_t dir_lookup(const struct fs_inode *dir, const char *name)
 {
-    uint32_t nblocks = dir->size / BLOCK_SIZE;
+    struct fs_dir_entry *entry = find_dir_entry(dir, name);
 
-    for (uint32_t i = 0; i < nblocks; i++) {
-        uint32_t block = inode_block(dir, i);
-        if (block == 0) {
-            continue;
-        }
-
-        struct fs_dir_entry *entries = (struct fs_dir_entry *)(fs()->disk + block * BLOCK_SIZE);
-        for (uint32_t j = 0; j < DIR_ENTRIES_PER_BLOCK; j++) {
-            if (entries[j].inode != 0 && strcmp(entries[j].name, name) == 0) {
-                return entries[j].inode;
-            }
-        }
+    if (entry == NULL) {
+        return 0;
     }
 
-    return 0;
+    return entry->inode;   
 }
 
 // Devuelve un puntero al inodo correspondiente o NULL si no existe
@@ -280,30 +271,20 @@ int add_dir_entry(struct fs_inode *dir, const char *name, uint32_t ino)
     return 0;
 }
 
-int remove_dir_entry(struct fs_inode *dir, const char *name){
-    uint32_t nblocks = dir->size / BLOCK_SIZE;
-
-    for (uint32_t i = 0; i < nblocks; i++){
-        uint32_t block = inode_block(dir, i);
-        if (block == 0){
-            continue;
-        }
-
-        struct fs_dir_entry *entries = (struct fs_dir_entry *)(fs()->disk + block * BLOCK_SIZE);
-
-        for (uint32_t j = 0; j < DIR_ENTRIES_PER_BLOCK; j++) {
-            if (entries[j].inode != 0 && strcmp(entries[j].name, name) == 0){
-                memset(&entries[j], 0, sizeof(entries[j]));
-
-                time_t now = time(NULL);
-                dir->mtime = now;
-                dir->ctime = now;
-                return 0;
-            }
-        }
+int remove_dir_entry(struct fs_inode *dir, const char *name)
+{
+    struct fs_dir_entry *entry = find_dir_entry(dir, name);
+    if (entry == NULL) {
+        return -ENOENT;
     }
 
-    return -ENOENT;
+    memset(entry, 0, sizeof(struct fs_dir_entry));
+
+    time_t now = time(NULL);
+    dir->mtime = now;
+    dir->ctime = now;
+    
+    return 0;
 }
 
 struct fs_dir_entry *find_dir_entry(const struct fs_inode *dir, const char *name){
