@@ -479,7 +479,70 @@ static int fs_readdir(const char *path, void *buf, fuse_fill_dir_t filler, off_t
 
 static int fs_write(const char *path, const char *buf, size_t size, off_t offset, struct fuse_file_info *fi)
 {
-    return 0;
+    struct fs_inode *inode = path_to_inode(path);
+    if (inode == NULL) {
+        return -ENOENT;
+    }
+    if (S_ISDIR(inode->mode)) {
+        return -EISDIR;
+    }
+    if (size == 0) {
+        return 0;
+    }
+
+    const off_t max_size = (off_t)(DIRECT_BLOCKS + BLOCK_SIZE / sizeof(uint32_t)) * BLOCK_SIZE;
+    if (offset >= max_size) {
+        return -EFBIG;
+    }
+
+    int err = 0;
+    size_t done = 0;
+    uint32_t i = offset / BLOCK_SIZE; // bloque en el que se empieza
+
+    while (done < size) {
+        size_t off = (done + offset) % BLOCK_SIZE;
+
+        // Lo que queda de bloque o lo que queda por escribir
+        size_t chunk = BLOCK_SIZE - off;
+        if (chunk > size - done) {
+            chunk = size - done;
+        }
+
+        uint32_t block = inode_block(inode, i);
+        if (block == 0) {
+            block = alloc_block();
+            if (block == 0) {
+                err = -ENOSPC;
+                break;
+            }
+
+            err = inode_set_block(inode, i, block);
+            if (err) {
+                free_block(block);
+                break;
+            }
+            inode->blocks_count++;
+        }
+
+        memcpy(fs()->disk + block * BLOCK_SIZE + off, buf + done, chunk);
+
+        done += chunk;
+        i++;
+    }
+
+    if (done == 0) {
+        return err;
+    }
+
+    if (offset + done > inode->size) {
+        inode->size = offset + done;
+    }
+
+    time_t now = time(NULL);
+    inode->mtime = now;
+    inode->ctime = now;
+
+    return done;
 }
 
 static int fs_create(const char *path, mode_t mode, struct fuse_file_info *fi)
