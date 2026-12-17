@@ -555,7 +555,16 @@ static int fs_rename(const char *from, const char *to)
 
 static int fs_utimens(const char *path, const struct timespec tv[2])
 {
-    return -ENOSYS;
+    struct fs_inode *inode = path_to_inode(path);
+    if (inode == NULL) {
+        return -ENOENT;
+    }
+
+    inode->atime = tv[0].tv_sec;
+    inode->mtime = tv[1].tv_sec;
+    inode->ctime = time(NULL);
+
+    return 0;
 }
 
 /* Opcionales */
