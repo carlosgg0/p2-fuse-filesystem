@@ -236,7 +236,36 @@ static int fs_truncate(const char *path, off_t size)
 
 static int fs_unlink(const char *path)
 {
-    return -ENOSYS;
+    struct fs_inode *inode = path_to_inode(path);
+    if (inode == NULL) {
+        return -ENOENT;
+    }
+    if (S_ISDIR(inode->mode)) {
+        return -EISDIR;
+    }
+
+    char name[MAX_FILENAME_LEN + 1];
+    struct fs_inode *parent;
+    
+    int err = lookup_parent(path, &parent, name);
+    if (err) {
+        return err;
+    }
+    
+    err = remove_dir_entry(parent, name);
+    if (err) {
+        return err;
+    }
+
+    inode->links_count--;
+
+    if (inode->links_count == 0) {
+        destroy_inode(inode);
+    } else {
+        inode->ctime = time(NULL);
+    }
+
+    return 0;
 }
 
 static int fs_mkdir(const char *path, mode_t mode)
@@ -325,7 +354,8 @@ static int fs_rmdir(const char *path)
         return err;
     }
 
-    destroy_inode(parent, inode);
+    parent->links_count--;
+    destroy_inode(inode);
 
     return 0;
 }
@@ -441,9 +471,12 @@ static int fs_rename(const char *from, const char *to)
     if(to_ino != 0){
         struct fs_inode *target = &fs()->inodes[to_ino];
 
-        if (S_ISDIR(target->mode) || --target->links_count == 0) {
-            destroy_inode(to_parent, target);
-        }else{
+        if (S_ISDIR(target->mode)) {
+            to_parent->links_count--;
+            destroy_inode(target);
+        } else if (--target->links_count == 0) {
+            destroy_inode(target);
+        } else {
             target->ctime = now;
         }
     }

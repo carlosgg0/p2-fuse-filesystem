@@ -334,15 +334,9 @@ uint32_t inode_nblocks(const struct fs_inode *inode)
     return (inode->size + BLOCK_SIZE - 1) / BLOCK_SIZE;
 }
 
-// Libera el inodo y todos sus bloques. Si es un directorio, descuenta también
-// el enlace ".." que tenía hacia parent.
-// La entrada de directorio que apuntaba al inodo se debe eliminar aparte.
-void destroy_inode(struct fs_inode *parent, struct fs_inode *inode)
+// Libera el inodo y todos sus bloques, marcándolo como libre en el bitmap
+void destroy_inode(struct fs_inode *inode)
 {
-    if (S_ISDIR(inode->mode)) {
-        parent->links_count--;
-    }
-
     uint32_t nblocks = inode_nblocks(inode);
     for (uint32_t i = 0; i < nblocks; i++) {
         uint32_t block = inode_block(inode, i);
