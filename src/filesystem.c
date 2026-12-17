@@ -226,12 +226,81 @@ static int fs_create(const char *path, mode_t mode, struct fuse_file_info *fi)
 
 static int fs_release(const char *path, struct fuse_file_info *fi)
 {
+    // Los descriptores abiertos no poseen recursos que haya que liberar
+    (void)path;
+    (void)fi;
     return 0;
 }
 
 static int fs_truncate(const char *path, off_t size)
 {
-    return -ENOSYS;
+    struct fs_inode *inode = path_to_inode(path);
+    if(inode == NULL){
+        return -ENOENT;
+    }
+    if(S_ISDIR(inode->mode)){
+        return -EISDIR;
+    }
+    if(size < 0){
+        return -EINVAL;
+    }
+
+    const off_t max_size = (off_t)(DIRECT_BLOCKS + BLOCK_SIZE / sizeof(uint32_t)) * BLOCK_SIZE;
+
+    if(size > max_size){
+        return -EFBIG;
+    }
+
+    uint32_t old_blocks = inode_nblocks(inode);
+    uint32_t new_size = (uint32_t)size;
+    uint32_t new_blocks = (new_size + BLOCK_SIZE - 1) / BLOCK_SIZE;
+    
+    uint32_t tail = new_size % BLOCK_SIZE;
+
+    if(new_size < inode->size && tail != 0){
+        uint32_t block = inode_block(inode, new_blocks - 1);
+        if(block != 0){
+            memset(fs()->disk + block * BLOCK_SIZE + tail, 0, BLOCK_SIZE - tail);
+        }
+    }
+
+    for(uint32_t i = new_blocks; i < old_blocks; i++){
+        uint32_t block = inode_block(inode, i);
+        if(block == 0){
+            continue;
+        }
+
+        inode_set_block(inode, i, 0);
+        free_block(block);
+        inode->blocks_count--;
+    }
+
+    uint32_t indirect_block = inode->block[INDIRECT_BLOCK_IDX];
+
+    if(indirect_block != 0 && size < inode->size){
+        const uint32_t *indirect = (const uint32_t *)(fs()->disk + indirect_block * BLOCK_SIZE);
+        bool empty = true;
+
+        for(uint32_t i = 0; i < BLOCK_SIZE / sizeof(*indirect); i++){
+            if(indirect[i] != 0){
+                empty = false;
+                break;
+            }
+        }
+
+        if(empty){
+            inode->block[INDIRECT_BLOCK_IDX] = 0;
+            free_block(indirect_block);
+        }
+    }
+
+    inode->size = new_size;
+
+    time_t now = time(NULL);
+    inode->mtime = now;
+    inode->ctime = now;
+
+    return 0;
 }
 
 static int fs_unlink(const char *path)
