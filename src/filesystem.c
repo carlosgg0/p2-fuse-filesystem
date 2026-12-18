@@ -560,9 +560,21 @@ static int fs_utimens(const char *path, const struct timespec tv[2])
         return -ENOENT;
     }
 
-    inode->atime = tv[0].tv_sec;
-    inode->mtime = tv[1].tv_sec;
-    inode->ctime = time(NULL);
+    if(tv[0].tv_nsec == UTIME_OMIT && tv[1].tv_nsec == UTIME_OMIT){
+        return 0;
+    }
+
+    time_t now = time(NULL);
+
+    if(tv[0].tv_nsec != UTIME_OMIT){
+        inode->atime = tv[0].tv_nsec == UTIME_NOW ? now : tv[0].tv_sec;
+    }
+
+    if(tv[1].tv_nsec != UTIME_OMIT){
+        inode->mtime = tv[1].tv_nsec == UTIME_NOW ? now : tv[1].tv_sec;
+    }
+
+    inode->ctime = now;
 
     return 0;
 }
@@ -613,6 +625,7 @@ static struct fuse_operations fs_operations = {
     .rmdir    = fs_rmdir,
     .rename   = fs_rename,
     .utimens  = fs_utimens,
+    .flag_utime_omit_ok = 1,
     .statfs   = fs_statfs,
     .chmod    = fs_chmod,
     .chown    = fs_chown,
