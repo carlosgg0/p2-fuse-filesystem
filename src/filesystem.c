@@ -583,7 +583,23 @@ static int fs_utimens(const char *path, const struct timespec tv[2])
 
 static int fs_statfs(const char *path, struct statvfs *stbuf)
 {
-    return -ENOSYS;
+    (void)path;
+
+    const struct fs_superblock *sb = fs()->sb;
+
+    memset(stbuf, 0, sizeof(*stbuf));
+
+    stbuf->f_bsize = sb->block_size;
+    stbuf->f_frsize = sb->block_size;
+    stbuf->f_blocks = sb->total_blocks - sb->data_blocks_start;
+    stbuf->f_bfree = sb->free_blocks_count;
+    stbuf->f_bavail = sb->free_blocks_count;
+    stbuf->f_files = sb->total_inodes - 2;
+    stbuf->f_ffree = sb->free_inodes_count;
+    stbuf->f_favail = sb->free_inodes_count;
+    stbuf->f_namemax = MAX_FILENAME_LEN;
+
+    return 0;
 }
 
 static int fs_chmod(const char *path, mode_t mode)
