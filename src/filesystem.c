@@ -604,7 +604,20 @@ static int fs_statfs(const char *path, struct statvfs *stbuf)
 
 static int fs_chmod(const char *path, mode_t mode)
 {
-    return -ENOSYS;
+    struct fs_inode *inode = path_to_inode(path);
+    if(inode == NULL){
+        return -ENOENT;
+    }
+
+    uid_t caller_uid = fuse_get_context()->uid;
+    if(caller_uid != inode->uid && caller_uid != 0){
+        return -EPERM;
+    }
+
+    inode->mode = (inode->mode & S_IFMT) | (mode & 0777);
+    inode->ctime = time(NULL);
+
+    return 0;
 }
 
 static int fs_chown(const char *path, uid_t uid, gid_t gid)
