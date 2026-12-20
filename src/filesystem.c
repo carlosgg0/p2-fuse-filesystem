@@ -628,7 +628,40 @@ static int fs_chown(const char *path, uid_t uid, gid_t gid)
 
 static int fs_link(const char *from, const char *to)
 {
-    return -ENOSYS;
+    struct fs_inode *from_inode = path_to_inode(from);
+    if (!from_inode) {
+        return -ENOENT;
+    }
+
+    if (S_ISDIR(from_inode->mode)) {
+        return -EISDIR;
+    }
+
+    struct fs_inode *parent;
+    char name[MAX_FILENAME_LEN + 1];
+
+    int err = lookup_parent(to, &parent, name);
+    if (err) {
+        return err;
+    }
+
+    if (dir_lookup(parent, name)) {
+        return -EEXIST;
+    }
+
+    if (from_inode->links_count + 1 > UINT16_MAX) {
+        return -EMLINK;
+    }  
+
+    err = add_dir_entry(parent, name, (uint32_t)(from_inode - fs()->inodes));
+    if (err) {
+        return err;
+    }
+
+    from_inode->links_count++;
+    from_inode->ctime = time(NULL);
+
+    return 0;
 }
 
 static int fs_symlink(const char *target, const char *linkpath)
