@@ -64,8 +64,10 @@ static int fs_read(const char *path, char *buf, size_t size, off_t offset, struc
     if (offset >= inode->size) {
         return 0;
     }
-    if (size > inode->size - offset) {
-        size = inode->size - offset;
+    // offset < size aquí, así que la resta es positiva
+    size_t remaining = (size_t)(inode->size - offset);
+    if (size > remaining) {
+        size = remaining;
     }
 
     size_t done = 0;
@@ -579,7 +581,6 @@ static int fs_utimens(const char *path, const struct timespec tv[2])
     return 0;
 }
 
-/* Opcionales */
 
 static int fs_statfs(const char *path, struct statvfs *stbuf)
 {
@@ -614,7 +615,7 @@ static int fs_chmod(const char *path, mode_t mode)
         return -EPERM;
     }
 
-    inode->mode = (inode->mode & S_IFMT) | (mode & 0777);
+    inode->mode = (inode->mode & S_IFMT) | (mode & 07777);
     inode->ctime = time(NULL);
 
     return 0;
