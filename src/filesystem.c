@@ -623,7 +623,86 @@ static int fs_chmod(const char *path, mode_t mode)
 
 static int fs_chown(const char *path, uid_t uid, gid_t gid)
 {
-    return -ENOSYS;
+    struct fs_inode *inode = path_to_inode(path);
+    if(inode == NULL){
+        return -ENOENT;
+    }
+
+    struct fuse_context *context = fuse_get_context();
+    uid_t caller_uid = context->uid;
+    gid_t caller_gid = context->gid;
+
+    if(caller_uid != 0){
+        if(caller_uid != inode->uid){
+            return -EPERM;
+        }
+
+        if(uid != (uid_t)-1 && uid != inode->uid){
+            return -EPERM;
+        }
+
+        if(gid != (gid_t)-1 && gid != inode->gid && gid != caller_gid){
+            int num_groups = fuse_getgroups(0, NULL);
+            if(num_groups < 0){
+                return num_groups;
+            }
+
+            if(num_groups == 0){
+                return -EPERM;
+            }
+
+            gid_t *groups = malloc(num_groups * sizeof(gid_t));
+            if(groups == NULL){
+                return -ENOMEM;
+            }
+
+            int result = fuse_getgroups(num_groups, groups);
+            if(result < 0){
+                free(groups);
+                return result;
+            }
+
+            if(result > num_groups){
+                free(groups);
+                return -EAGAIN;
+            }
+
+            int found = 0;
+
+            for(int i = 0; i < result; i++){
+                if(groups[i] == gid){
+                    found = 1;
+                    break;
+                }
+            }
+
+            free(groups);
+
+            if(!found){
+                return -EPERM;
+            }
+        }
+    }
+
+    if(uid != (uid_t)-1){
+        inode->uid = uid;
+    }
+
+    if(gid != (gid_t)-1){
+        inode->gid = gid;
+    }
+
+    if(S_ISREG(inode->mode)){
+        inode->mode &= ~S_ISUID;
+
+        if(inode->mode & S_IXGRP){
+            inode->mode &= ~S_ISGID;
+        }
+    }
+
+    inode->ctime = time(NULL);
+
+    return 0;
 }
 
 static int fs_link(const char *from, const char *to)
