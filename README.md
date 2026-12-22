@@ -61,6 +61,8 @@ El código fuente está organizado de la siguiente manera:
 
 Para comprobar que los datos se guardan en `disk.img`, desmonta y vuelve a montar **sin formatear**:
 
+> Así se puede hacer la prueba cruzada con el código del supergrupo
+
 ```bash
 make umount
 ./filesystem disk.img mount_point
