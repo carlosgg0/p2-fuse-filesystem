@@ -592,10 +592,10 @@ static int fs_statfs(const char *path, struct statvfs *stbuf)
 
     stbuf->f_bsize = sb->block_size;
     stbuf->f_frsize = sb->block_size;
-    stbuf->f_blocks = sb->total_blocks - sb->data_blocks_start;
+    stbuf->f_blocks = sb->total_blocks;
     stbuf->f_bfree = sb->free_blocks_count;
     stbuf->f_bavail = sb->free_blocks_count;
-    stbuf->f_files = sb->total_inodes - 2;
+    stbuf->f_files = sb->total_inodes;
     stbuf->f_ffree = sb->free_inodes_count;
     stbuf->f_favail = sb->free_inodes_count;
     stbuf->f_namemax = MAX_FILENAME_LEN;

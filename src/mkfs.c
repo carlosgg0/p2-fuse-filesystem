@@ -14,7 +14,7 @@ static void initialize_superblock(struct fs_superblock *sb)
     sb->magic = FS_MAGIC;
     sb->block_size = BLOCK_SIZE;
     // Número máximo permitido por el bitmap de bloques
-    sb->total_blocks = DATA_BLOCKS_START +  BLOCK_SIZE * 8;
+    sb->total_blocks = BLOCK_SIZE * 8;
     sb->total_inodes = INODE_TABLE_BLOCKS * INODES_PER_BLOCK;
     sb->free_blocks_count = sb->total_blocks - DATA_BLOCKS_START - 1;
     // Los inodos 0 y 1 no se usan y el directorio raíz
@@ -77,8 +77,13 @@ int main(int argc, char *argv[])
     write_block(disk_image, inode_bitmap, INODE_BITMAP_BLOCK);
     
     // BITMAP DE BLOQUES
+    // El bit n es el bloque absoluto n: se marcan los metadatos (0..34) y el
+    // primer bloque del raíz (35). Como total_blocks = BLOCK_SIZE * 8, no
+    // quedan bits por encima de total_blocks que marcar.
     uint8_t data_bitmap[BLOCK_SIZE] = {0};
-    data_bitmap[0] = 0x1;
+    for (uint32_t block = 0; block <= DATA_BLOCKS_START; block++) {
+        data_bitmap[block / 8] |= (1 << (block % 8));
+    }
     write_block(disk_image, data_bitmap, DATA_BITMAP_BLOCK);
 
     // TRES PRIMEROS INODOS (0, 1 y el directorio raíz)

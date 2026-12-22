@@ -105,10 +105,12 @@ uint32_t alloc_inode(void)
     return i;
 }
 
-// Marca el bloque como usado dentro del bitmap de datos y devuelve su índice
+// Marca el bloque como usado dentro del bitmap de bloques y devuelve su número.
+// El bit n del bitmap es el bloque absoluto n; los bloques 0..34 (metadatos)
+// están siempre marcados, así que nunca se devuelven.
 uint32_t alloc_block(void)
 {
-    int32_t i = bitmap_find_free(fs()->data_bitmap, fs()->sb->total_blocks - DATA_BLOCKS_START);
+    int32_t i = bitmap_find_free(fs()->data_bitmap, fs()->sb->total_blocks);
 
     if (i < 0) return 0;
 
@@ -116,7 +118,7 @@ uint32_t alloc_block(void)
 
     fs()->sb->free_blocks_count--;
 
-    uint32_t block = DATA_BLOCKS_START + i;
+    uint32_t block = (uint32_t)i;
     memset(fs()->disk + block * BLOCK_SIZE, 0, BLOCK_SIZE);
 
     return block;
@@ -130,7 +132,7 @@ void free_inode(uint32_t ino)
 
 void free_block(uint32_t block)
 {
-    bitmap_clear(fs()->data_bitmap, block - DATA_BLOCKS_START);
+    bitmap_clear(fs()->data_bitmap, block);
     fs()->sb->free_blocks_count++;
 }
 
